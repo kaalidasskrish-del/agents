@@ -1,0 +1,972 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Unified QA Agent Platform</title>
+<style>
+  :root{
+    --brand:#0f5a4c; --brand-soft:#e6f0ed; --ink:#14201d; --muted:#5d6b67;
+    --line:#dde3e1; --bg:#f6f8f7; --card:#ffffff; --warn:#b7791f; --fail:#b42318;
+    --r:10px;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0;font-family:Geist,"Segoe UI",system-ui,sans-serif;color:var(--ink);background:var(--bg);line-height:1.5;font-size:14px}
+  .mono{font-family:"Geist Mono",ui-monospace,Consolas,monospace;font-size:12.5px}
+
+  /* App Shell */
+  .shell{display:grid;grid-template-columns:56px 1fr;min-height:100vh}
+  .rail{background:var(--ink);display:flex;flex-direction:column;align-items:center;padding:12px 0;gap:6px;position:sticky;top:0;height:100vh}
+  .rail .logo{width:30px;height:30px;border-radius:8px;background:var(--brand);margin-bottom:10px;display:grid;place-items:center;color:#fff;font-weight:700;font-size:12px}
+  .rail button{width:38px;height:38px;border-radius:8px;border:0;background:transparent;color:#9fb0ab;cursor:pointer;display:grid;place-items:center;transition:background .15s,color .15s}
+  .rail button:hover{background:#1f2c29;color:#fff}
+  .rail button.on{background:#263431;color:#fff}
+  .rail svg{width:18px;height:18px}
+
+  .main{display:flex;flex-direction:column;min-width:0;background:var(--card)}
+  .topbar{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 20px;border-bottom:1px solid var(--line);flex-wrap:wrap;background:var(--card);position:sticky;top:0;z-index:10}
+  .crumb{color:var(--muted);font-size:13px}
+  .crumb b{color:var(--ink)}
+  .btn{border:1px solid var(--line);background:var(--card);border-radius:7px;padding:7px 12px;font:inherit;font-size:13px;cursor:pointer;color:var(--ink);transition:background .15s}
+  .btn:hover{background:var(--bg)}
+  .btn:disabled{opacity:.5;cursor:not-allowed}
+  .btn.primary{background:var(--brand);border-color:var(--brand);color:#fff;font-weight:500}
+  .btn.primary:hover{background:#0b463b}
+  .btn.danger{color:var(--fail)}
+  .pill{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:500;padding:3px 10px;border-radius:999px;background:var(--brand-soft);color:var(--brand)}
+  .pill.warn{background:#fbf1de;color:var(--warn)}
+  .pill.fail{background:#fde7e5;color:var(--fail)}
+  .dot{width:7px;height:7px;border-radius:50%;background:currentColor}
+
+  /* Run Detail */
+  .run-head{display:grid;grid-template-columns:1fr auto;gap:16px;padding:16px 20px;border-bottom:1px solid var(--line);align-items:center}
+  .meta{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:12.5px;color:var(--muted)}
+  .meta b{color:var(--ink);font-weight:500}
+  .gate{border:1px solid var(--line);border-radius:8px;padding:10px 14px;min-width:220px;background:var(--bg)}
+  .gate.pass{border-color:#b9d3cc;background:var(--brand-soft)}
+  .gate.fail{border-color:#f3c6c2;background:#fff5f4}
+  .gate .v{font-size:18px;font-weight:600;letter-spacing:-.01em}
+  .gate small{color:var(--muted);display:block}
+  .gate-actions{display:flex;gap:6px;margin-top:8px}
+
+  .stepper{display:flex;gap:4px;padding:14px 20px 0}
+  .seg{flex:1;height:6px;border-radius:3px;background:var(--line);transition:background .2s}
+  .seg.passed{background:var(--brand)}
+  .seg.running{background:linear-gradient(90deg,var(--brand) 50%,var(--line) 50%)}
+  .seg.skipped{background:repeating-linear-gradient(45deg,var(--line) 0 4px,#eef1f0 4px 8px)}
+  .seg.failed{background:var(--fail)}
+
+  .body{display:grid;grid-template-columns:260px 1fr;gap:0;flex:1;min-height:0}
+  .stages{border-right:1px solid var(--line);padding:12px;display:flex;flex-direction:column;gap:2px}
+  .stage{display:grid;grid-template-columns:18px 1fr auto;align-items:center;gap:10px;padding:9px 10px;border-radius:7px;border:0;background:transparent;font:inherit;text-align:left;cursor:pointer;color:var(--ink)}
+  .stage:hover{background:var(--bg)}
+  .stage.on{background:var(--brand-soft)}
+  .stage small{display:block;color:var(--muted);font-size:12px}
+  .stage .n{font-size:12px;color:var(--muted)}
+  .ic{width:18px;height:18px;border-radius:50%;display:grid;place-items:center;font-size:11px;font-weight:700}
+  .ic.passed{background:var(--brand);color:#fff}
+  .ic.running{border:2px solid var(--brand);border-top-color:transparent;animation:spin 1s linear infinite}
+  .ic.waiting{border:1.5px dashed #a9b5b1}
+  .ic.skipped{background:var(--line);color:var(--muted)}
+  .ic.failed{background:var(--fail);color:#fff}
+  @keyframes spin{to{transform:rotate(360deg)}}
+
+  .detail{padding:18px 22px;display:flex;flex-direction:column;gap:14px;min-width:0}
+  .detail-head{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap}
+  .tabs{display:inline-flex;border:1px solid var(--line);border-radius:7px;padding:2px;background:var(--bg)}
+  .tabs button{border:0;background:transparent;padding:5px 11px;border-radius:5px;font:inherit;font-size:12.5px;cursor:pointer;color:var(--muted)}
+  .tabs button[aria-selected=true]{background:var(--card);color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.06);font-weight:500}
+  .finding{display:grid;grid-template-columns:auto 1fr;gap:10px;padding:11px 13px;border:1px solid var(--line);border-radius:8px;background:var(--card)}
+  .sev{font-size:11px;font-weight:600;padding:2px 7px;border-radius:4px;height:fit-content}
+  .sev.info{background:var(--brand-soft);color:var(--brand)}
+  .sev.warn{background:#fbf1de;color:var(--warn)}
+  .sev.fail{background:#fde7e5;color:var(--fail)}
+  .finding p{margin:3px 0 0;color:var(--muted);font-size:13px}
+  pre.log{margin:0;background:var(--ink);color:#d5e1de;border-radius:8px;padding:14px;overflow:auto;max-height:460px;white-space:pre-wrap;word-break:break-word}
+  .empty{color:var(--muted);padding:28px;border:1px dashed var(--line);border-radius:8px;text-align:center}
+
+  /* Secondary Views (History / Settings) */
+  .subview{padding:20px;display:none;flex-direction:column;gap:14px}
+  .subview.on{display:flex}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line)}
+  th{color:var(--muted);font-weight:500;font-size:12px}
+  tr:hover td{background:var(--bg);cursor:pointer}
+
+  /* New Run Drawer / Modal */
+  .backdrop{position:fixed;inset:0;background:rgba(20,32,29,.42);display:none;align-items:center;justify-content:center;z-index:50;padding:16px}
+  .backdrop.open{display:flex}
+  .drawer{background:var(--card);border:1px solid var(--line);border-radius:12px;width:min(920px,100%);max-height:92vh;overflow:auto;box-shadow:0 20px 50px rgba(0,0,0,.18)}
+  .drawer-head{display:flex;justify-content:space-between;align-items:center;padding:14px 18px;border-bottom:1px solid var(--line)}
+  .newrun{padding:18px;display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+  .step{display:flex;flex-direction:column;gap:10px;min-width:0}
+  .step h3{margin:0;font-size:14px;display:flex;gap:8px;align-items:center}
+  .step h3 i{font-style:normal;width:20px;height:20px;border-radius:50%;background:var(--brand);color:#fff;font-size:11px;display:grid;place-items:center}
+  .seg-ctl{display:flex;flex-wrap:wrap;gap:4px}
+  .seg-ctl button{border:1px solid var(--line);background:var(--card);padding:5px 10px;border-radius:6px;font:inherit;font-size:12.5px;cursor:pointer}
+  .seg-ctl button.on{border-color:var(--brand);color:var(--brand);background:var(--brand-soft);font-weight:500}
+  .field{width:100%;border:1px solid var(--line);border-radius:7px;padding:8px 10px;color:var(--ink);font:inherit;font-size:13px;background:var(--card)}
+  .field:focus{outline:2px solid var(--brand-soft);border-color:var(--brand)}
+  .dropzone{border:1.5px dashed var(--line);border-radius:8px;padding:12px;text-align:center;font-size:12.5px;color:var(--muted);background:var(--bg)}
+  .dropzone.drag{border-color:var(--brand);background:var(--brand-soft)}
+  .toggle{display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px solid var(--line);font-size:13px}
+  .sw{width:30px;height:17px;border-radius:999px;background:var(--line);position:relative;border:0;cursor:pointer;flex:none}
+  .sw::after{content:"";position:absolute;top:2px;left:2px;width:13px;height:13px;border-radius:50%;background:#fff;transition:left .15s}
+  .sw[aria-checked=true]{background:var(--brand)}
+  .sw[aria-checked=true]::after{left:15px}
+  .req{font-size:10.5px;color:var(--muted);border:1px solid var(--line);border-radius:4px;padding:0 5px;margin-left:6px}
+  details{font-size:13px}
+  summary{cursor:pointer;color:var(--brand);font-weight:500}
+  .foot{grid-column:1/-1;display:flex;justify-content:flex-end;gap:8px;border-top:1px solid var(--line);padding-top:14px}
+
+  @media (max-width:820px){
+    .body{grid-template-columns:1fr}
+    .stages{border-right:0;border-bottom:1px solid var(--line);flex-direction:row;overflow-x:auto}
+    .stage{grid-template-columns:18px auto;white-space:nowrap}
+    .stage .n{display:none}
+    .run-head{grid-template-columns:1fr}
+    .newrun{grid-template-columns:1fr}
+  }
+  @media (max-width:520px){
+    .shell{grid-template-columns:1fr}
+    .rail{display:none}
+  }
+  .seg.not_checked,.ic.not_checked{background:#d9a441;color:#2b1d00}
+
+  .shell{grid-template-columns:216px 1fr}
+  .rail{background:var(--bg);border-right:1px solid var(--line);align-items:stretch;padding:14px 10px;gap:2px}
+  .rail .name{font-weight:600;padding:0 10px 14px}
+  .rail button{width:auto;height:36px;display:flex;align-items:center;gap:10px;padding:0 10px;color:var(--muted);font:inherit}
+  .rail button:hover,.rail button.on{background:var(--brand-soft);color:var(--ink)}
+  .rail button.on{font-weight:600}
+  .rail .sys{margin-top:auto;padding:10px;font-size:12px;color:var(--muted);border-top:1px solid var(--line)}
+  .body{grid-template-columns:270px 1fr}
+  .stages{gap:0}
+  .stage{position:relative;grid-template-columns:18px 1fr auto;padding:11px 10px;transition:background .3s}
+  .stage:not(:last-child)::before,.stage:not(:last-child)::after{content:"";position:absolute;left:18px;top:calc(50% + 11px);width:2px;height:calc(100% - 22px);background:var(--line)}
+  .stage:not(:last-child)::after{background:var(--brand);transform:scaleY(0);transform-origin:top;transition:transform .45s ease}
+  .stage.done:not(:last-child)::after{transform:scaleY(1)}
+  .ic{transition:background .3s,border-color .3s}
+  .fresh{animation:in .35s ease both}
+  @keyframes in{from{opacity:0}to{opacity:1}}
+  .dot{display:none}
+  .set{max-width:620px;display:flex;flex-direction:column}
+  .set h3{margin:18px 0 4px;font-size:14px}
+  .set label,.set .row{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:10px 0;border-bottom:1px solid var(--line)}
+  .set .field{width:240px}
+  .set form.row{flex-wrap:wrap;justify-content:flex-start}
+  :root[data-theme=dark]{--ink:#e4ece9;--muted:#97a8a3;--line:#2b3835;--bg:#111816;--card:#17201d;--brand-soft:#1d322d;color-scheme:dark}
+  :root[data-theme=dark] :is(pre.log){background:#0c1110}
+  :root[data-theme=dark] .gate.fail{background:#2a1a19}
+  @media (max-width:820px){.body{grid-template-columns:1fr}.stage::before,.stage::after{display:none}}
+  @media (max-width:700px){
+    .shell{grid-template-columns:1fr;grid-template-rows:auto 1fr}
+    .rail{display:flex;flex-direction:row;height:auto;position:static;overflow-x:auto}
+    .rail .name,.rail .sys{display:none}
+  }
+  @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="shell">
+  <nav class="rail" aria-label="Primary">
+    <div class="name">QA Platform</div>
+    <button id="navRun" class="on" title="Active Run" onclick="showNav('run')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 3l14 9-14 9V3z"/></svg><span>Current run</span></button>
+    <button id="navHistory" title="Runs History" onclick="showNav('history')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></svg><span>History</span></button>
+    <button id="navSettings" title="Agents &amp; Controls" onclick="showNav('settings')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg><span>Settings</span></button>
+    <div class="sys"><div id="who" style="display:none"></div><button class="btn" id="signOut" style="display:none">Sign out</button></div>
+    <div style="padding:0 10px;font-size:12px;color:var(--muted)" id="sysState">Checking server…</div>
+  </nav>
+
+  <div class="main">
+    <div class="topbar">
+      <div class="crumb" id="crumb">Runs / <b>No run selected</b></div>
+      <div style="display:flex;gap:8px;align-items:center">
+        <span class="pill" id="topPill">Idle</span>
+        <button class="btn danger" id="stopBtn" onclick="toggleStop()">Stop all runs</button>
+        <button class="btn primary" onclick="openDrawer()">New run</button>
+      </div>
+    </div>
+    <div id="stopBanner" style="display:none;background:#fde7e5;border-bottom:1px solid #f3c6c2;color:#b42318;padding:9px 20px;font-size:13px;align-items:center;justify-content:space-between;gap:12px">
+      <span><b>Emergency stop is active.</b> All new runs are paused until you allow runs again.</span>
+      <button class="btn primary" onclick="toggleStop()">Allow runs again</button>
+    </div>
+
+    <!-- Active Run Workspace -->
+    <div id="viewRun" style="display:flex;flex-direction:column;flex:1;min-height:0">
+      <div class="run-head">
+        <div>
+          <div style="font-weight:600;font-size:15px" id="runReq">Users can register, log in, and place orders with validated amounts and masked PII.</div>
+          <div class="meta" style="margin-top:6px" id="runMeta">
+            <span>Source <b class="mono">Built-in demo</b></span>
+            <span>Modes <b class="mono">—</b></span>
+            <span>Rows/table <b>5</b></span>
+          </div>
+        </div>
+        <div class="gate" id="gateCard" aria-live="polite">
+          <small>Quality gate</small>
+          <div class="v" id="gateV">Not run</div>
+          <small id="gateS">Start a run to evaluate checks</small>
+          <div class="gate-actions" id="gateActions" style="display:none">
+            <button class="btn primary" onclick="decideRelease('approve-release')">Approve</button>
+            <button class="btn danger" onclick="decideRelease('reject-release')">Reject</button>
+          </div>
+          <div class="gate-actions" id="cleanupActions" style="display:none">
+            <button class="btn" onclick="cleanupCurrentRun()">Clean up temp data</button>
+          </div>
+        </div>
+      </div>
+
+      
+      <div class="body">
+        <div class="stages" id="stages" role="tablist" aria-label="Pipeline stages"></div>
+        <div class="detail" id="detail"></div>
+      </div>
+    </div>
+
+    <!-- Runs History View -->
+    <div id="viewHistory" class="subview">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <h2 style="margin:0;font-size:17px">Runs History</h2>
+        <button class="btn" onclick="loadHistory()">Refresh</button>
+      </div>
+      <table>
+        <thead><tr><th>Run ID</th><th>Status</th><th>Created</th><th>Stages</th></tr></thead>
+        <tbody id="historyRows"><tr><td colspan="4" style="color:var(--muted)">No runs yet.</td></tr></tbody>
+      </table>
+    </div>
+
+    <!-- Agents & Controls View -->
+    <div id="viewSettings" class="subview">
+      <h2 style="margin:0;font-size:17px">Settings</h2>
+      <div class="set">
+        <h3>Appearance</h3>
+        <label>Theme<select class="field" data-set="theme"><option value="light">Light</option><option value="dark">Dark</option></select></label>
+        <label>Stage playback<select class="field" data-set="pace"><option value="900">Slow</option><option value="500">Normal</option><option value="0">Instant</option></select></label>
+        <h3>Defaults for new runs</h3>
+        <label>Approval level<select class="field" data-set="approval"><option value="act_with_approval">Act with approval</option><option value="act_in_sandbox">Act in sandbox</option><option value="recommend">Recommend only</option><option value="observe_only">Observe only</option></select></label>
+        <label>Rows per table<input class="field" type="number" min="1" max="500" data-set="rows"></label>
+        <label>Live site URL for scan<input class="field" data-set="dast" placeholder="https://staging.example.com"></label>
+        <div id="defChecks"></div>
+        <h3>Safety</h3>
+        <label>Ask before stopping all runs<input type="checkbox" data-set="confirmStop"></label>
+        <div class="row"><span>Restore original settings</span><button class="btn" onclick="resetSettings()">Reset</button></div>
+        <h3>Password</h3>
+        <form id="pwForm" class="row"><input class="field" type="password" name="old" placeholder="Current" required><input class="field" type="password" name="new" placeholder="New, 12+ characters" minlength="12" required><button class="btn">Change</button></form>
+        <div id="userAdmin" hidden>
+          <h3>Users</h3><div id="userList"></div>
+          <form id="userForm" class="row"><input class="field" name="name" placeholder="Username" required><input class="field" type="password" name="password" placeholder="Password, 12+" minlength="12" required><select class="field" name="role"><option>viewer</option><option>tester</option><option>approver</option><option>admin</option></select><button class="btn">Add</button></form>
+        </div>
+        <h3>Connected agents</h3>
+      </div>
+      <div id="agentsList" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px"></div>
+    </div>
+  </div>
+</div>
+
+<!-- New Run Drawer / Modal -->
+<div class="backdrop" id="drawerBackdrop">
+  <div class="drawer" role="dialog" aria-modal="true" aria-label="New run">
+    <div class="drawer-head">
+      <b style="font-size:15px">New run</b>
+      <button class="btn" onclick="closeDrawer()">Close</button>
+    </div>
+    <div class="newrun">
+      <div class="step">
+        <h3>Source</h3>
+        <div class="seg-ctl" id="srcCtl">
+          <button type="button" data-mode="git_url">Git</button>
+          <button type="button" data-mode="upload_folder">Folder</button>
+          <button type="button" data-mode="upload_zip">ZIP</button>
+          <button type="button" data-mode="local_path">Path</button>
+          <button type="button" data-mode="self_demo" class="on">Demo</button>
+        </div>
+        <div id="srcInputArea"></div>
+        <div id="srcStatus" class="field" style="display:none;background:var(--brand-soft);color:var(--brand);border-color:#b9d3cc"></div>
+      </div>
+
+      <div class="step">
+        <h3>What changed?</h3>
+        <textarea id="reqInput" class="field" rows="5">Users can register, log in, and place orders with validated amounts and masked PII.</textarea>
+        <small style="color:var(--muted)">Used by Req &amp; Design to scope test scenarios and data.</small>
+      </div>
+
+      <div class="step">
+        <h3>Checks</h3>
+        <div id="toggles"></div>
+        <details>
+          <summary>Advanced</summary>
+          <div style="display:flex;flex-direction:column;gap:8px;margin-top:8px">
+            <label style="font-size:12px;color:var(--muted)">Human approval level
+              <select id="approvalLevel" class="field" style="margin-top:4px">
+                <option value="act_with_approval">Act with Approval (recommended)</option>
+                <option value="act_in_sandbox">Act in Sandbox</option>
+                <option value="recommend">Recommend Only</option>
+                <option value="observe_only">Observe Only</option>
+              </select>
+            </label>
+            <label style="font-size:12px;color:var(--muted)">Rows / table
+              <input type="number" id="rowsInput" class="field" value="5" min="1" max="500" style="margin-top:4px" />
+            </label>
+            <label style="font-size:12px;color:var(--muted)">Live DAST URL (optional)
+              <input type="text" id="dastInput" class="field" placeholder="https://staging.example.com" style="margin-top:4px" />
+            </label>
+            <div class="toggle">Practice a failed run
+              <button type="button" class="sw" id="simFailSw" role="switch" aria-checked="false" onclick="toggleSwitch(this)"></button>
+            </div>
+          </div>
+        </details>
+      </div>
+
+      <div class="foot">
+        <button type="button" class="btn" onclick="closeDrawer()">Cancel</button>
+        <button type="button" class="btn primary" id="startBtn" onclick="startRun()">Start run</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const STAGES_DEF = [
+  { id: 'requirement_design', label: 'Req & Design', required: true, checkKey: null },
+  { id: 'test_data', label: 'Test Data', required: false, checkKey: 'run_test_data', defaultOn: true },
+  { id: 'security', label: 'Security', required: false, checkKey: 'run_security', defaultOn: true },
+  { id: 'api_agent', label: 'API Agent', required: false, checkKey: 'run_api_agent', defaultOn: true },
+  { id: 'ui_agent', label: 'UI & A11y', required: false, checkKey: 'run_ui_agent', defaultOn: false },
+  { id: 'defect_triage', label: 'Triage', required: true, checkKey: null },
+  { id: 'gate', label: 'Quality Gate', required: true, checkKey: null },
+];
+
+const IGNORED_DIRS = new Set(['node_modules', '.git', '__pycache__', 'venv', '.venv', '.pytest_cache', 'dist', 'build']);
+const esc = s => String(s ?? '').replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+
+let selectedStage = 'requirement_design';
+let viewTab = 'summary';
+let currentRunId = null;
+let currentRun = null;
+let liveStages = {};
+let emergencyStopped = false;
+
+let draftSource = {
+  project_mode: 'self_demo',
+  project_id: null,
+  project_path: null,
+  git_url: null,
+  label: 'Built-in demo',
+  modes: 'demo',
+};
+let sourceBusy = false;
+let playToken = 0, follow = true, prefs = {};
+
+const checkState = {
+  run_test_data: true,
+  run_security: true,
+  run_api_agent: true,
+  run_ui_agent: false,
+};
+
+function statusMap(raw) {
+  if (!raw || raw === 'pending') return 'waiting';
+  if (raw === 'awaiting_approval' || raw === 'approved') return 'passed';
+  if (raw === 'rejected' || raw === 'stopped') return 'failed';
+  return raw;
+}
+
+const iconChar = { passed: '✓', failed: '!', skipped: '–', not_checked: '?', running: '', waiting: '' };
+const statusWord = { passed: 'Passed', failed: 'Failed', skipped: 'Skipped', not_checked: 'Not checked', running: 'Running', waiting: 'Waiting' };
+
+function stageFindings(stageId) {
+  const art = currentRun?.artifacts;
+  if (!art) {
+    const st = liveStages[stageId];
+    return st?.message ? [['info', st.status || 'Status', st.message]] : [];
+  }
+  if (stageId === 'requirement_design' && art.requirement_design) {
+    const rd = art.requirement_design;
+    return [
+      ['info', `${(rd.scenarios || []).length} test scenarios designed`, `Entities: ${(rd.extracted_entities || []).join(', ') || 'none'}`],
+      ...(rd.scenarios || []).map(s => ['info', s.type, s.title]),
+      ...(currentRun.artifacts?.gate?.ai_advice || []).map(a => ['warn', 'AI suggestion', a]),
+      ...(rd.gaps_and_questions || []).map(q => ['warn', 'Question for Product Owner', q]),
+    ];
+  }
+  if (stageId === 'test_data' && art.test_data) {
+    const s = art.test_data.data?.summary || {};
+    return [
+      ['info', 'Synthetic & masked dataset ready', `${s.valid_rows ?? 0} valid, ${s.invalid_cases ?? 0} negative, ${s.boundary_cases ?? 0} boundary, ${s.combinational_cases ?? 0} combinational rows.`],
+      ['info', 'PII protection', `${s.pii_values_masked ?? 0} sensitive value(s) masked. Referential integrity: ${s.referential_integrity || 'PASSED'}.`],
+    ];
+  }
+  if (stageId === 'security' && art.security) {
+    const sec = art.security;
+    const list = (sec.findings || []).map(f => [
+      f.severity === 'critical' ? 'fail' : f.severity === 'high' || f.severity === 'medium' ? 'warn' : 'info',
+      `${f.category.toUpperCase()} (${f.severity}) in ${f.location || f.tool}`,
+      f.message,
+    ]);
+    if (!list.length) list.push(['info', 'No vulnerabilities or leaked secrets', 'SAST, secrets, config, and dependency checks passed.']);
+    return list;
+  }
+  if (stageId === 'api_agent' && art.api_agent) {
+    const s = art.api_agent.summary || {};
+    return [[s.all_passed ? 'info' : 'fail', `API contracts ${s.all_passed ? 'passed' : 'failed'}`, `${s.passed_cases ?? 0}/${s.total_cases ?? 0} test cases passed (${s.passed_assertions ?? 0}/${s.total_assertions ?? 0} assertions).`]];
+  }
+  if (stageId === 'ui_agent' && art.ui_agent) {
+    const ok = art.ui_agent.exit_code === 0;
+    return [[ok ? 'info' : 'fail', ok ? 'UI, Visual & A11y passed' : 'UI, Visual & A11y failed', 'Playwright visual, layout-shift, keyboard focus, and axe-core checks completed.']];
+  }
+  if (stageId === 'defect_triage' && art.defect_triage) {
+    const items = art.defect_triage.items || [];
+    if (!items.length) return [['info', 'No failures to triage', art.defect_triage.notes || 'All executed checks passed.']];
+    return items.map(it => {
+      const facts = (it.facts || []).join('; ');
+      const hyp = it.hypothesis || it.review_reason || '';
+      return ['warn', `${it.test_name}, assign to ${it.suggested_owner} (${it.priority})`, `Observed: ${facts || it.cluster_summary}. Likely cause: ${hyp}`];
+    });
+  }
+  if (stageId === 'gate' && art.plain_summary) {
+    const ps = art.plain_summary;
+    const out = [[ps.verdict_tone === 'ok' ? 'info' : ps.verdict_tone === 'err' ? 'fail' : 'warn', ps.verdict, ps.headline]];
+    for (const r of art.gate?.rules || []) {
+      const unchecked = r.actual === 'Not checked';
+      out.push([unchecked ? 'warn' : r.passed ? 'info' : 'fail', `Rule: ${r.name}`, `Target: ${r.target} · Actual: ${r.actual}`]);
+    }
+    for (const p of ps.problems || []) out.push(['fail', p.title, `${p.what_happened} Next step: ${p.next_step}`]);
+    return out;
+  }
+  return [];
+}
+
+function stageRawPayload(stageId) {
+  const art = currentRun?.artifacts;
+  if (!art) return '';
+  const map = {
+    requirement_design: art.requirement_design,
+    test_data: art.test_data,
+    security: art.security,
+    api_agent: art.api_agent,
+    ui_agent: art.ui_agent || art.project_tests,
+    defect_triage: art.defect_triage,
+    gate: { gate: art.gate, project: art.project, audit_log: art.audit_log },
+  };
+  return map[stageId] ? JSON.stringify(map[stageId], null, 2) : '';
+}
+
+function renderRun() {
+  const list = document.getElementById('stages');
+  if (!list.children.length) list.innerHTML = STAGES_DEF.map(s => `<button class="stage" role="tab" data-id="${s.id}"><span class="ic" aria-hidden="true"></span><span>${esc(s.label)}<small></small></span><span class="n"></span></button>`).join('');
+  STAGES_DEF.forEach((s, i) => {
+    const b = list.children[i], st = statusMap(liveStages[s.id]?.status);
+    const n = stageFindings(s.id).filter(f => f[0] !== 'info').length;
+    b.className = `stage ${s.id === selectedStage ? 'on' : ''} ${['waiting','running'].includes(st) ? '' : 'done'}`;
+    b.setAttribute('aria-selected', s.id === selectedStage);
+    b.querySelector('.ic').className = 'ic ' + st;
+    b.querySelector('.ic').textContent = iconChar[st] || '';
+    b.querySelector('small').textContent = statusWord[st] || st;
+    b.querySelector('.n').textContent = n ? n + (n > 1 ? ' issues' : ' issue') : '';
+  });
+
+  const cur = STAGES_DEF.find(x => x.id === selectedStage) || STAGES_DEF[0];
+  const curSt = statusMap(liveStages[cur.id]?.status);
+  const findings = stageFindings(cur.id);
+  const raw = stageRawPayload(cur.id);
+
+  let bodyHtml = '';
+  if (viewTab === 'technical') {
+    bodyHtml = raw
+      ? `<pre class="log mono">${esc(raw)}</pre>`
+      : `<div class="empty">No technical output yet for ${esc(cur.label)}.</div>`;
+  } else if (findings.length) {
+    bodyHtml = findings.map(([sv, t, d]) =>
+      `<div class="finding"><span class="sev ${sv}">${sv === 'info' ? 'OK' : sv === 'warn' ? 'Warn' : 'Fail'}</span><div><b>${esc(t)}</b><p>${esc(d)}</p></div></div>`
+    ).join('');
+  } else {
+    bodyHtml = `<div class="empty">${curSt === 'skipped' ? 'This check was turned off for this run.' : 'Results will appear here when this stage finishes.'}</div>`;
+  }
+
+  const shown = `${currentRunId}|${cur.id}|${viewTab}`;
+  const box = document.getElementById('detail');
+  if (box.dataset.shown !== shown) { box.dataset.shown = shown; box.classList.remove('fresh'); void box.offsetWidth; box.classList.add('fresh'); }
+  box.innerHTML = `
+    <div class="detail-head">
+      <div><b style="font-size:15px">${esc(cur.label)}</b><div style="color:var(--muted);font-size:12.5px">${statusWord[curSt]}</div></div>
+      <div class="tabs" role="tablist">
+        <button role="tab" aria-selected="${viewTab === 'summary'}" data-v="summary">Summary</button>
+        <button role="tab" aria-selected="${viewTab === 'technical'}" data-v="technical">Technical</button>
+      </div>
+    </div>${bodyHtml}`;
+}
+
+function updateHeaderFromRun() {
+  const pill = document.getElementById('topPill');
+  const gateCard = document.getElementById('gateCard');
+  const gateV = document.getElementById('gateV');
+  const gateS = document.getElementById('gateS');
+  const gateActions = document.getElementById('gateActions');
+
+  if (!currentRun) return;
+  const st = currentRun.status;
+  const doneCount = STAGES_DEF.filter(s => ['passed', 'skipped', 'failed', 'not_checked'].includes(statusMap(liveStages[s.id]?.status))).length;
+
+  pill.className = 'pill ' + (st === 'failed' || st === 'rejected' || st === 'stopped' ? 'fail' : st === 'awaiting_approval' || st === 'running' ? 'warn' : '');
+  pill.innerHTML = esc(`${st.replaceAll('_', ' ')}, ${doneCount} of ${STAGES_DEF.length}`);
+
+  const ps = currentRun.artifacts?.plain_summary;
+  const gate = currentRun.artifacts?.gate;
+  gateCard.className = 'gate ' + (gate?.result === 'PASS' ? 'pass' : gate?.result === 'FAIL' ? 'fail' : '');
+
+  if (ps) {
+    gateV.textContent = ps.verdict;
+    gateS.textContent = ps.headline;
+  } else if (st === 'running') {
+    gateV.textContent = 'Running…';
+    gateS.textContent = 'Evaluating stages in real time';
+  }
+  gateActions.style.display = st === 'awaiting_approval' ? 'flex' : 'none';
+  const cleanupEl = document.getElementById('cleanupActions');
+  if (cleanupEl) {
+    cleanupEl.style.display = (['approved', 'rejected', 'failed', 'stopped'].includes(st) && !currentRun.cleaned_up) ? 'flex' : 'none';
+  }
+
+  const proj = currentRun.artifacts?.project;
+  if (proj) {
+    document.getElementById('runMeta').innerHTML = `
+      <span>Source <b class="mono">${esc(draftSource.label)}</b></span>
+      <span>Modes <b class="mono">${esc((proj.detected_modes || []).join(', '))}</b></span>
+      <span>Rows/table <b>${currentRun.request?.record_count ?? 5}</b></span>
+      ${currentRun.duration_ms ? `<span>Duration <b>${currentRun.duration_ms} ms</b></span>` : ''}`;
+  }
+}
+
+document.getElementById('stages').addEventListener('click', e => {
+  const b = e.target.closest('[data-id]');
+  if (b) { follow = false; selectedStage = b.dataset.id; renderRun(); }
+});
+document.getElementById('detail').addEventListener('click', e => {
+  const b = e.target.closest('[data-v]');
+  if (b) { viewTab = b.dataset.v; renderRun(); }
+});
+
+/* Navigation */
+function showNav(tab) {
+  document.getElementById('navRun').classList.toggle('on', tab === 'run');
+  document.getElementById('navHistory').classList.toggle('on', tab === 'history');
+  document.getElementById('navSettings').classList.toggle('on', tab === 'settings');
+  document.getElementById('viewRun').style.display = tab === 'run' ? 'flex' : 'none';
+  document.getElementById('viewHistory').classList.toggle('on', tab === 'history');
+  document.getElementById('viewSettings').classList.toggle('on', tab === 'settings');
+  if (tab === 'history') loadHistory();
+  if (tab === 'settings') loadAgents();
+}
+
+async function loadHistory() {
+  const res = await fetch('/api/runs');
+  const data = await res.json();
+  const tbody = document.getElementById('historyRows');
+  if (!data.runs.length) {
+    tbody.innerHTML = '<tr><td colspan="4" style="color:var(--muted)">No runs yet.</td></tr>';
+    return;
+  }
+  tbody.innerHTML = data.runs.map(r => `
+    <tr onclick="openRun('${r.run_id}')">
+      <td class="mono"><b>#${r.run_id}</b></td>
+      <td>${esc(r.status)}</td>
+      <td>${esc(r.created_at)}</td>
+      <td>${Object.keys(r.stages || {}).length} stages</td>
+    </tr>`).join('');
+}
+
+async function openRun(id) {
+  playToken++;
+  currentRunId = id;
+  const res = await fetch(`/api/runs/${id}`);
+  currentRun = await res.json();
+  liveStages = currentRun.stages || {};
+  document.getElementById('crumb').innerHTML = `Runs / <b>#${id}</b>`;
+  document.getElementById('runReq').textContent = currentRun.request?.requirement_text || '';
+  showNav('run');
+  updateHeaderFromRun();
+  renderRun();
+}
+
+async function loadAgents() {
+  const res = await fetch('/api/agents');
+  const data = await res.json();
+  document.getElementById('agentsList').innerHTML = data.agents.map(a => `
+    <div style="border:1px solid var(--line);border-radius:8px;padding:12px 14px;background:var(--bg)">
+      <b>${esc(a.name)}</b>
+      <div class="mono" style="color:var(--muted);margin-top:4px">${esc(a.source)}</div>
+    </div>`).join('');
+}
+
+/* New Run Drawer */
+function openDrawer() { document.getElementById('drawerBackdrop').classList.add('open'); }
+function closeDrawer() { document.getElementById('drawerBackdrop').classList.remove('open'); }
+
+function renderToggles() {
+  document.getElementById('toggles').innerHTML = STAGES_DEF.map(s => {
+    const on = s.required ? true : Boolean(checkState[s.checkKey]);
+    return `<div class="toggle"><span>${esc(s.label)}${s.required ? '<span class="req">Required</span>' : ''}</span>
+      <button type="button" class="sw" role="switch" aria-checked="${on}" aria-label="${esc(s.label)}"
+        ${s.required ? 'disabled style="opacity:.55;cursor:not-allowed"' : `data-chk="${s.checkKey}"`}></button></div>`;
+  }).join('');
+}
+
+function toggleSwitch(el) {
+  const next = el.getAttribute('aria-checked') !== 'true';
+  el.setAttribute('aria-checked', String(next));
+  return next;
+}
+
+document.getElementById('toggles').addEventListener('click', e => {
+  const sw = e.target.closest('.sw[data-chk]');
+  if (!sw) return;
+  checkState[sw.dataset.chk] = toggleSwitch(sw);
+});
+
+function showSrcStatus(text, isErr = false) {
+  const el = document.getElementById('srcStatus');
+  el.style.display = 'block';
+  el.style.background = isErr ? '#fde7e5' : 'var(--brand-soft)';
+  el.style.color = isErr ? 'var(--fail)' : 'var(--brand)';
+  el.style.borderColor = isErr ? '#f3c6c2' : '#b9d3cc';
+  el.textContent = text;
+}
+
+function setSourceMode(mode) {
+  document.querySelectorAll('#srcCtl button').forEach(b => b.classList.toggle('on', b.dataset.mode === mode));
+  document.getElementById('srcStatus').style.display = 'none';
+  draftSource = { project_mode: mode, project_id: null, project_path: null, git_url: null, label: mode, modes: '—' };
+  const area = document.getElementById('srcInputArea');
+
+  if (mode === 'git_url') {
+    draftSource.label = 'Git';
+    area.innerHTML = `<div style="display:flex;gap:6px">
+      <input id="gitUrlIn" class="field mono" placeholder="https://github.com/owner/repo" oninput="draftSource.git_url=this.value.trim()" />
+      <button type="button" class="btn" onclick="cloneGit()">Clone</button></div>`;
+  } else if (mode === 'upload_folder') {
+    draftSource.label = 'Folder';
+    area.innerHTML = `<div id="dropz" class="dropzone">Drag &amp; drop folder here or <button type="button" class="btn" onclick="document.getElementById('folderPick').click()">Browse</button>
+      <input id="folderPick" type="file" webkitdirectory directory multiple style="display:none" onchange="onFolderPick(event)" /></div>`;
+    bindDrop();
+  } else if (mode === 'upload_zip') {
+    draftSource.label = 'ZIP';
+    area.innerHTML = `<div style="display:flex;gap:6px;align-items:center">
+      <input id="zipPick" type="file" accept=".zip" style="font-size:12px;flex:1" onchange="uploadZip()" />
+      <button type="button" class="btn" onclick="uploadZip()">Upload</button></div>`;
+  } else if (mode === 'local_path') {
+    draftSource.label = 'Path';
+    area.innerHTML = `<div style="display:flex;gap:6px">
+      <input id="pathIn" class="field mono" placeholder="E:\\my-project" oninput="draftSource.project_path=this.value.trim()" />
+      <button type="button" class="btn" onclick="inspectPath()">Inspect</button></div>`;
+  } else {
+    draftSource.label = 'Built-in demo';
+    area.innerHTML = `<div class="field" style="color:var(--muted)">Runs all connected agents against the built-in self-check target.</div>`;
+  }
+}
+
+document.getElementById('srcCtl').addEventListener('click', e => {
+  const b = e.target.closest('button[data-mode]');
+  if (b) setSourceMode(b.dataset.mode);
+});
+
+async function cloneGit() {
+  const url = document.getElementById('gitUrlIn').value.trim();
+  if (!url) return showSrcStatus('Enter a GitHub URL first.', true);
+  sourceBusy = true;
+  showSrcStatus('Cloning repository…');
+  try {
+    const res = await fetch('/api/projects/clone', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ git_url: url }) });
+    const data = await res.json();
+    if (!res.ok) return showSrcStatus(data.detail || 'Clone failed', true);
+    draftSource.project_id = data.project_id;
+    draftSource.label = url.replace(/^https?:\/\//, '');
+    draftSource.modes = (data.project_info?.detected_modes || []).join(', ');
+    showSrcStatus(`Detected: ${draftSource.modes} · Pytest: ${data.project_info?.has_pytest}`);
+  } catch (err) {
+    showSrcStatus(`Clone failed: ${err.message}`, true);
+  } finally {
+    sourceBusy = false;
+  }
+}
+
+async function inspectPath() {
+  const p = document.getElementById('pathIn').value.trim();
+  if (!p) return showSrcStatus('Enter a folder path first.', true);
+  sourceBusy = true;
+  try {
+    const res = await fetch('/api/projects/inspect-path', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ project_path: p }) });
+    const data = await res.json();
+    if (!res.ok) return showSrcStatus(data.detail || 'Path not found', true);
+    draftSource.project_path = data.project_path;
+    draftSource.label = data.project_path;
+    draftSource.modes = (data.project_info?.detected_modes || []).join(', ');
+    showSrcStatus(`Detected: ${draftSource.modes} · Pytest: ${data.project_info?.has_pytest}`);
+  } catch (err) {
+    showSrcStatus(`Inspect failed: ${err.message}`, true);
+  } finally {
+    sourceBusy = false;
+  }
+}
+
+async function uploadZip() {
+  const input = document.getElementById('zipPick');
+  const f = input?.files?.[0];
+  if (!f) { showSrcStatus('Choose a .zip file first.', true); return false; }
+  sourceBusy = true;
+  const fd = new FormData(); fd.append('file', f);
+  showSrcStatus('Uploading ZIP…');
+  try {
+    const res = await fetch('/api/projects/upload', { method: 'POST', body: fd });
+    const data = await res.json();
+    if (!res.ok) { showSrcStatus(data.detail || 'Upload failed', true); return false; }
+    draftSource.project_id = data.project_id;
+    draftSource.label = f.name;
+    draftSource.modes = (data.project_info?.detected_modes || []).join(', ');
+    showSrcStatus(`Detected: ${draftSource.modes} · Pytest: ${data.project_info?.has_pytest}`);
+    return true;
+  } catch (err) {
+    showSrcStatus(`Upload failed: ${err.message}`, true);
+    return false;
+  } finally {
+    sourceBusy = false;
+  }
+}
+
+function bindDrop() {
+  const dz = document.getElementById('dropz');
+  dz.addEventListener('dragover', e => { e.preventDefault(); dz.classList.add('drag'); });
+  dz.addEventListener('dragleave', () => dz.classList.remove('drag'));
+  dz.addEventListener('drop', async e => {
+    e.preventDefault(); dz.classList.remove('drag');
+    const out = [];
+    for (const item of [...(e.dataTransfer?.items || [])]) {
+      const entry = item.webkitGetAsEntry?.();
+      if (entry) await walkEntry(entry, '', out);
+    }
+    if (out.length) await sendFolder(out);
+  });
+}
+
+async function walkEntry(entry, prefix, out) {
+  const path = prefix ? `${prefix}/${entry.name}` : entry.name;
+  if (IGNORED_DIRS.has(entry.name)) return;
+  if (entry.isFile) {
+    const file = await new Promise((res, rej) => entry.file(res, rej));
+    out.push({ file, relPath: path });
+  } else if (entry.isDirectory) {
+    const r = entry.createReader();
+    let b; do { b = await new Promise((res, rej) => r.readEntries(res, rej)); for (const c of b) await walkEntry(c, path, out); } while (b.length);
+  }
+}
+
+async function onFolderPick(ev) {
+  const out = [...(ev.target.files || [])]
+    .map(f => ({ file: f, relPath: f.webkitRelativePath || f.name }))
+    .filter(x => !x.relPath.replace(/\\/g, '/').split('/').some(p => IGNORED_DIRS.has(p)));
+  if (out.length) await sendFolder(out);
+}
+
+async function sendFolder(entries) {
+  sourceBusy = true;
+  showSrcStatus(`Uploading ${entries.length} files…`);
+  const fd = new FormData();
+  for (const x of entries) { fd.append('files', x.file, x.file.name); fd.append('relative_paths', x.relPath); }
+  try {
+    const res = await fetch('/api/projects/upload-folder', { method: 'POST', body: fd });
+    const data = await res.json();
+    if (!res.ok) return showSrcStatus(data.detail || 'Folder upload failed', true);
+    draftSource.project_id = data.project_id;
+    draftSource.label = `Folder (${data.file_count} files)`;
+    draftSource.modes = (data.project_info?.detected_modes || []).join(', ');
+    showSrcStatus(`Detected: ${draftSource.modes} · Pytest: ${data.project_info?.has_pytest}`);
+  } catch (err) {
+    showSrcStatus(`Folder upload failed: ${err.message}`, true);
+  } finally {
+    sourceBusy = false;
+  }
+}
+
+async function startRun() {
+  if (sourceBusy) {
+    showSrcStatus('Please wait for the upload/clone to finish…', true);
+    return;
+  }
+  if (draftSource.project_mode === 'upload_zip' && !draftSource.project_id) {
+    const ok = await uploadZip();
+    if (!ok || !draftSource.project_id) return;
+  }
+  if (draftSource.project_mode === 'upload_folder' && !draftSource.project_id) {
+    showSrcStatus('Select or drop a project folder first.', true);
+    return;
+  }
+  if (draftSource.project_mode === 'local_path') {
+    const val = document.getElementById('pathIn')?.value.trim() || draftSource.project_path || '';
+    if (!val) { showSrcStatus('Enter a local folder path first.', true); return; }
+    draftSource.project_path = val;
+  }
+  if (draftSource.project_mode === 'git_url') {
+    const val = document.getElementById('gitUrlIn')?.value.trim() || draftSource.git_url || '';
+    if (!draftSource.project_id && !val) { showSrcStatus('Enter a GitHub URL first.', true); return; }
+    draftSource.git_url = val || null;
+  }
+  const reqText = document.getElementById('reqInput').value.trim();
+  const payload = {
+    project_mode: draftSource.project_mode,
+    project_id: draftSource.project_id,
+    project_path: draftSource.project_path,
+    git_url: draftSource.git_url,
+    requirement_text: reqText,
+    record_count: Number(document.getElementById('rowsInput').value) || 5,
+    approval_level: document.getElementById('approvalLevel')?.value || 'act_with_approval',
+    dast_url: document.getElementById('dastInput').value.trim() || null,
+    simulate_failure: document.getElementById('simFailSw').getAttribute('aria-checked') === 'true',
+    run_test_data: checkState.run_test_data,
+    run_security: checkState.run_security,
+    run_api_agent: checkState.run_api_agent,
+    run_ui_agent: checkState.run_ui_agent,
+    run_project_tests: true,
+  };
+  closeDrawer();
+  showNav('run');
+  liveStages = {};
+  currentRun = { status: 'running', request: payload, artifacts: null };
+  document.getElementById('runReq').textContent = reqText;
+  document.getElementById('runMeta').innerHTML = `<span>Source <b class="mono">${esc(draftSource.label)}</b></span><span>Rows/table <b>${payload.record_count}</b></span>`;
+  renderRun();
+
+  const res = await fetch('/api/runs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+  const { run_id } = await res.json();
+  currentRunId = run_id;
+  document.getElementById('crumb').innerHTML = `Runs / <b>#${run_id} · ${esc(draftSource.label)}</b>`;
+
+  const es = new EventSource(`/api/runs/${run_id}/events`);
+  const token = ++playToken;
+  follow = true;
+  let chain = Promise.resolve(), finished = false;
+  const finish = () => {
+    if (finished) return;
+    finished = true; es.close();
+    chain = chain.then(() => { if (token === playToken) return openRun(run_id); });
+  };
+  es.onmessage = ev => {
+    const msg = JSON.parse(ev.data);
+    if (msg.stage === 'done') return finish();
+    chain = chain.then(async () => {
+      if (token !== playToken) return;
+      liveStages[msg.stage] = { status: msg.status, message: msg.message };
+      if (follow) selectedStage = msg.stage;
+      updateHeaderFromRun();
+      renderRun();
+      await new Promise(r => setTimeout(r, Number(prefs.pace)));
+    });
+  };
+  es.onerror = finish;
+}
+
+async function decideRelease(action) {
+  if (!currentRunId) return;
+  const url = `/api/runs/${currentRunId}/${action}`;
+  let res = await fetch(url, { method: 'POST' });
+  if (res.status === 403) {
+    const key = prompt('Enter the approval key');
+    if (!key) return;
+    res = await fetch(url, { method: 'POST', headers: { 'X-Approval-Key': key } });
+  }
+  if (!res.ok) alert((await res.json()).detail || 'The decision was not saved');
+  await openRun(currentRunId);
+}
+
+async function cleanupCurrentRun() {
+  if (!currentRunId) return;
+  await fetch(`/api/runs/${currentRunId}/cleanup`, { method: 'POST' });
+  await openRun(currentRunId);
+}
+
+async function toggleStop() {
+  if (!emergencyStopped && prefs.confirmStop && !confirm('Stop all runs?')) return;
+  const res = await fetch(emergencyStopped ? '/api/emergency-clear' : '/api/emergency-stop', { method: 'POST' });
+  const data = await res.json();
+  applyStopState(Boolean(data.emergency_stop));
+}
+
+function applyStopState(stopped) {
+  emergencyStopped = stopped;
+  const b = document.getElementById('stopBtn');
+  b.textContent = stopped ? 'Allow runs again' : 'Stop all runs';
+  b.className = stopped ? 'btn primary' : 'btn danger';
+  document.getElementById('stopBanner').style.display = stopped ? 'flex' : 'none';
+}
+
+async function syncHealth() {
+  try {
+    const res = await fetch('/api/health');
+    const data = await res.json();
+    applyStopState(Boolean(data.emergency_stop));
+    document.getElementById('sysState').textContent = 'Server connected';
+  } catch { document.getElementById('sysState').textContent = 'Server not reachable'; }
+}
+
+const DEFAULTS = { theme: 'light', pace: '500', approval: 'act_with_approval', rows: '5', dast: '', confirmStop: true, checks: { ...checkState } };
+function readPrefs() { try { return JSON.parse(localStorage.getItem('qaPrefs')) || {}; } catch { return {}; } }
+prefs = { ...DEFAULTS, ...readPrefs() };
+function applyPrefs() {
+  document.documentElement.dataset.theme = prefs.theme;
+  Object.assign(checkState, prefs.checks);
+  document.getElementById('approvalLevel').value = prefs.approval;
+  document.getElementById('rowsInput').value = prefs.rows;
+  document.getElementById('dastInput').value = prefs.dast;
+  document.querySelectorAll('[data-set]').forEach(el => el.type === 'checkbox' ? el.checked = prefs[el.dataset.set] : el.value = prefs[el.dataset.set]);
+  document.getElementById('defChecks').innerHTML = STAGES_DEF.filter(s => s.checkKey).map(s => `<label>Run ${esc(s.label)}<input type="checkbox" data-check="${s.checkKey}" ${checkState[s.checkKey] ? 'checked' : ''}></label>`).join('');
+  renderToggles();
+}
+function savePrefs() { try { localStorage.setItem('qaPrefs', JSON.stringify(prefs)); } catch {} applyPrefs(); }
+function resetSettings() { prefs = { ...DEFAULTS }; savePrefs(); }
+document.getElementById('viewSettings').addEventListener('change', e => {
+  const el = e.target;
+  if (el.dataset.check) prefs.checks = { ...checkState, [el.dataset.check]: el.checked };
+  else if (el.dataset.set) prefs[el.dataset.set] = el.type === 'checkbox' ? el.checked : el.value;
+  savePrefs();
+});
+
+applyPrefs();
+setSourceMode('self_demo');
+renderRun();
+syncHealth();
+
+const send = (url, method, body) => fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) });
+async function failText(res) { const d = (await res.json()).detail; return typeof d === 'string' ? d : 'Check the username (3+ letters or digits) and password (12+ characters).'; }
+
+async function loadUsers() {
+  const list = await (await fetch('/api/auth/users')).json();
+  document.getElementById('userList').innerHTML = list.map(u => `<div class="row"><span>${esc(u.name)}, ${esc(u.role)}</span><button class="btn danger" data-user="${esc(u.name)}">Remove</button></div>`).join('');
+}
+async function initAuth() {
+  const me = await (await fetch('/api/auth/me')).json();
+  if (!me.user) return;
+  const rank = ['viewer', 'tester', 'approver', 'admin'].indexOf(me.user.role);
+  document.getElementById('who').textContent = `${me.user.name}, ${me.user.role}`;
+  const hide = [];
+  if (rank < 1) hide.push('#stopBtn', '[onclick="openDrawer()"]', '#cleanupActions');
+  if (rank < 2) hide.push('#gateActions');
+  if (rank < 3) hide.push('#stopBanner button');
+  if (hide.length) document.head.insertAdjacentHTML('beforeend', `<style>${hide.join(',')}{display:none!important}</style>`);
+  if (rank === 3) { document.getElementById('userAdmin').hidden = false; loadUsers(); }
+}
+document.getElementById('signOut').addEventListener('click', async () => { await send('/api/auth/logout', 'POST'); location.reload(); });
+for (const [id, url, done] of [['pwForm', '/api/auth/password', 'Password changed'], ['userForm', '/api/auth/users', 'User added']]) {
+  document.getElementById(id).addEventListener('submit', async e => {
+    e.preventDefault();
+    const res = await send(url, 'POST', Object.fromEntries(new FormData(e.target)));
+    alert(res.ok ? done : await failText(res));
+    if (res.ok) { e.target.reset(); if (id === 'userForm') loadUsers(); }
+  });
+}
+document.getElementById('userList').addEventListener('click', async e => {
+  const name = e.target.dataset.user;
+  if (name && confirm(`Remove ${name}?`)) { await send(`/api/auth/users/${encodeURIComponent(name)}`, 'DELETE'); loadUsers(); }
+});
+initAuth();
+</script>
+</body>
+</html>

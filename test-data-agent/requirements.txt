@@ -1,0 +1,36 @@
+# Core
+fastapi==0.135.2
+uvicorn==0.42.0
+pydantic==2.12.5
+python-dotenv==1.2.2
+
+# LLM Integration
+anthropic==0.86.0
+
+# Data Processing & ORM
+pandas==3.0.1
+faker==40.11.1
+sqlalchemy==2.0.48
+psycopg2-binary==2.9.10
+
+# PII Detection & Masking (optional — system works without these via pattern fallback)
+# presidio-analyzer==2.2.355
+# presidio-anonymizer==2.2.355
+
+# Database
+sqlalchemy==2.0.48
+
+# AWS Cloud Integration (Required for S3 Artifact Storage & optional Bedrock LLM)
+boto3==1.35.0
+
+# Remote Execution (optional — only needed for ENTERPRISE_MODE SSH)
+paramiko==3.5.0
+
+# Utilities
+rich==14.3.3
+loguru==0.7.3
+httpx==0.28.1
+
+# Testing
+pytest==9.0.2
+pytest-cov==7.1.0

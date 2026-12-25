@@ -1,0 +1,37 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+venv/
+.venv/
+.env
+
+# Databases
+*.db
+*.sqlite
+*.sqlite3
+
+# Generated data (recreated by running the engine)
+extracted_data/
+knowledge_base/profiles/
+logs/
+generated_scripts/
+
+# Test / coverage output
+.coverage
+test_results*.txt
+coverage_results.txt
+.pytest_cache/
+
+# Claude Code local settings
+.claude/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/

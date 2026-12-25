@@ -1,0 +1,14 @@
+name: platform-tests
+on: [pull_request, push]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -r platform/requirements.txt -r test-data-agent/requirements.txt
+      - run: python -m pytest platform cicd-orchestrator-security-agent -q

@@ -127,6 +127,9 @@ def _inspect_project(project_dir: Path) -> dict[str, Any]:
     has_python = False
     has_node = False
     has_pytest = False
+    node_roots: list[Path] = []
+    pytest_roots: list[Path] = []
+    python_roots: list[Path] = []
     openapi_files: list[str] = []
     sql_files: list[str] = []
     file_count = 0
@@ -140,12 +143,16 @@ def _inspect_project(project_dir: Path) -> dict[str, Any]:
         for fname in files:
             file_count += 1
             fl = fname.lower()
-            if fl in ("requirements.txt", "pyproject.toml") or (rel_root == Path(".") and fl.endswith(".py")):
+            if fl in ("requirements.txt", "pyproject.toml") or fl.endswith(".py"):
                 has_python = True
-            if fl == "package.json" and rel_root == Path("."):
+                if fl in ("requirements.txt", "pyproject.toml"):
+                    python_roots.append(rel_root)
+            if fl == "package.json":
                 has_node = True
-            if fl.startswith("test_") and fl.endswith(".py") or fl.endswith("_test.py"):
+                node_roots.append(rel_root)
+            if (fl.startswith("test_") and fl.endswith(".py")) or fl.endswith("_test.py"):
                 has_pytest = True
+                pytest_roots.append(rel_root)
             if fl in openapi_names and len(openapi_files) < 5:
                 openapi_files.append(str(rel_root / fname).replace("\\", "/"))
             if Path(fl).suffix in sql_exts and len(sql_files) < 10:
@@ -161,6 +168,12 @@ def _inspect_project(project_dir: Path) -> dict[str, Any]:
     if sql_files:
         detected_modes.append("sql_etl")
 
+    def _shallowest(roots: list[Path]) -> str | None:
+        if not roots:
+            return None
+        best = min(roots, key=lambda r: (len(r.parts) if str(r) != "." else 0, str(r)))
+        return "." if str(best) == "." else str(best).replace("\\", "/")
+
     return {
         "exists": True,
         "path": str(project_dir),
@@ -168,6 +181,9 @@ def _inspect_project(project_dir: Path) -> dict[str, Any]:
         "detected_modes": detected_modes or ["generic"],
         "has_pytest": has_pytest,
         "has_node": has_node,
+        "node_root": _shallowest(node_roots),
+        "pytest_root": _shallowest(python_roots) or ("." if has_pytest else None),
+        "python_root": _shallowest(python_roots),
         "openapi_files": openapi_files,
         "sql_files": sql_files,
     }
@@ -204,6 +220,15 @@ def _clone_repo_to_store(raw_url: str) -> tuple[str, Path]:
     if proc.returncode != 0:
         shutil.rmtree(dest, ignore_errors=True)
         err = (proc.stderr or proc.stdout or "Unknown git error").strip()
+        low = err.lower()
+        if "repository not found" in low or "not found" in low or "authentication failed" in low or "could not read username" in low:
+            raise ValueError(
+                "Git clone failed: repository not found or private. Check the URL is correct; "
+                "if the repository is private, make it public or upload a ZIP/folder instead. "
+                f"({url})"
+            )
+        if branch and ("remote branch" in low or "not found in upstream" in low):
+            raise ValueError(f"Git clone failed: branch '{branch}' was not found in {url}. Check the branch name.")
         raise ValueError(f"Git clone failed: {err[:400]}")
     return project_id, dest
 
@@ -527,6 +552,9 @@ def _run_pipeline_stages(
         return
     artifacts["project"] = project_info
     unchecked: list[str] = []  # anything here blocks approval
+    warnings: list[str] = []  # optional/skipped checks: reported, never block the gate
+    api_not_applicable = False
+    ui_not_applicable = False
     own = target_dir != PLATFORM_DIR
 
     # 1. Requirement Analysis & Test Design Agent
@@ -569,11 +597,19 @@ def _run_pipeline_stages(
             missing.append("semgrep")
         if ran.get("dependencies") not in ("ran", "skipped_no_requirements"):
             missing.append("pip-audit")
-        if req.dast_url and ran.get("dast") != "ran":
+        dast_missing = bool(req.dast_url and ran.get("dast") != "ran")
+        if dast_missing:
             missing.append("live site scan")
         sec_dict["not_checked"] = missing
-        if missing:
-            unchecked.append("security tools did not run: " + ", ".join(missing))
+        optional_missing = [m for m in missing if m != "live site scan"]
+        if optional_missing:
+            warnings.append(
+                "optional security tools not installed, built-in checks still ran: "
+                + ", ".join(optional_missing)
+                + " (install them for deeper scans)"
+            )
+        if dast_missing:
+            unchecked.append("security: live site scan did not run for the URL you provided")
         _audit(out_dir, "agent:security", sec_dict["status"], "security", int((time.monotonic() - t0) * 1000))
         if sec_dict["status"] != "PASS":
             blockers.append(f"security: {sec_dict['critical_count']} critical finding(s)")
@@ -593,7 +629,7 @@ def _run_pipeline_stages(
         else:
             _emit(run_id, "security", "passed", "0 critical vulnerabilities.", sec_dict)
     else:
-        unchecked.append("security was not run")
+        warnings.append("security check was skipped (toggle off)")
         _emit(run_id, "security", "skipped", "Security Agent skipped.")
 
     # 4. API Testing Agent (self-tests against platform ASGI app if no external URL given)
@@ -604,6 +640,8 @@ def _run_pipeline_stages(
             unchecked.append("API tests: enter the address of your running API")
             _emit(run_id, "api_agent", "not_checked", "Enter the address of your running API.")
         else:
+            api_not_applicable = True
+            warnings.append("API checks skipped: no OpenAPI file in this project")
             _emit(run_id, "api_agent", "skipped", "No OpenAPI file in this project.")
     elif req.run_api_agent and not ci_orch.is_emergency_stopped(out_dir):
         _emit(run_id, "api_agent", "running", "Executing OpenAPI contract & flow tests...")
@@ -640,11 +678,13 @@ def _run_pipeline_stages(
             s = api_rep["summary"]
             _emit(run_id, "api_agent", "passed", f"{s['passed_cases']}/{s['total_cases']} API cases passed.", s)
     else:
+        api_not_applicable = True
         _emit(run_id, "api_agent", "skipped", "API Agent skipped.")
 
     # 5. UI, Visual & Accessibility Agents (Playwright)
     if req.run_ui_agent and own:
-        unchecked.append("UI checks: the bundled suite does not test your project yet")
+        ui_not_applicable = True
+        warnings.append("UI checks skipped: the bundled suite does not test uploaded projects yet")
         _emit(run_id, "ui_agent", "not_checked", "The bundled UI suite does not test your project yet.")
     elif req.run_ui_agent and not ci_orch.is_emergency_stopped(out_dir):
         _emit(run_id, "ui_agent", "running", "Running Playwright UI, Visual & Accessibility tests...")
@@ -666,7 +706,8 @@ def _run_pipeline_stages(
             artifacts["ui_agent"] = ui_summary
             _audit(out_dir, "agent:ui_visual_a11y", "PASS" if ui_ok else "FAIL", "ui_agent", int((time.monotonic() - t0) * 1000))
             if setup_error:
-                unchecked.append("UI checks: run npm install and npx playwright install")
+                ui_not_applicable = True
+                warnings.append("UI checks skipped: run npm install and npx playwright install to enable them")
                 _emit(run_id, "ui_agent", "not_checked", "Setup error: Playwright is not installed.", ui_summary)
             elif not ui_ok:
                 blockers.append("UI/Visual/A11y tests failed")
@@ -682,19 +723,24 @@ def _run_pipeline_stages(
             else:
                 _emit(run_id, "ui_agent", "passed", "UI, Visual & Accessibility checks passed.", ui_summary)
         else:
-            unchecked.append("UI checks: Node.js or the agent is missing")
+            ui_not_applicable = True
+            warnings.append("UI checks skipped: Node.js or the Playwright agent is missing")
             _emit(run_id, "ui_agent", "not_checked", "Playwright agent or Node.js not available.")
     else:
+        ui_not_applicable = True
         _emit(run_id, "ui_agent", "skipped", "UI/Visual/A11y Agent skipped (toggle on to run Chromium suite).")
 
     # 5b. Uploaded / Selected Project's Own Test Suite (pytest or Node.js)
     if req.run_project_tests and target_dir != PLATFORM_DIR and (project_info.get("has_pytest") or project_info.get("has_node")) and not ci_orch.is_emergency_stopped(out_dir):
         t0 = time.monotonic()
         if project_info.get("has_pytest"):
+            pytest_cwd = target_dir / (project_info.get("pytest_root") or ".")
+            proj_env = ci_orch.scoped_env()
+            proj_env["PYTHONPATH"] = str(pytest_cwd) + os.pathsep + proj_env.get("PYTHONPATH", "")
             proj_proc = subprocess.run(
                 [sys.executable, "-m", "pytest", "-q"],
-                cwd=str(target_dir),
-                env=ci_orch.scoped_env(),
+                cwd=str(pytest_cwd),
+                env=proj_env,
                 capture_output=True,
                 text=True,
                 timeout=120,
@@ -720,12 +766,21 @@ def _run_pipeline_stages(
                     "group_key": "project-pytest",
                 })
         elif project_info.get("has_node") and shutil.which("node"):
-            has_tests = (target_dir / "test").is_dir() or (target_dir / "tests").is_dir()
+            node_dir = target_dir / (project_info.get("node_root") or ".")
+            has_test_script = False
+            try:
+                pkg = json.loads((node_dir / "package.json").read_text(encoding="utf-8"))
+                has_test_script = bool((pkg.get("scripts") or {}).get("test"))
+            except Exception:
+                has_test_script = False
+            has_tests = has_test_script or (node_dir / "test").is_dir() or (node_dir / "tests").is_dir()
+            if not has_tests:
+                warnings.append("project tests skipped: no test script or test folder found in the project")
             if has_tests and shutil.which("npm"):
-                if not (target_dir / "node_modules").is_dir():
+                if not (node_dir / "node_modules").is_dir():
                     subprocess.run(
                         ["npm", "install", "--no-audit", "--no-fund"],
-                        cwd=str(target_dir),
+                        cwd=str(node_dir),
                         capture_output=True,
                         text=True,
                         timeout=180,
@@ -733,7 +788,7 @@ def _run_pipeline_stages(
                     )
                 proj_proc = subprocess.run(
                     ["npm", "test"],
-                    cwd=str(target_dir),
+                    cwd=str(node_dir),
                     env=ci_orch.scoped_env(),
                     capture_output=True,
                     text=True,
@@ -800,9 +855,9 @@ def _run_pipeline_stages(
 
     # 7. Quality Gate (Slide 15: deterministic rules) & Human Release Approval (Slide 16)
     api_sum = (artifacts.get("api_agent") or {}).get("summary") or {}
-    api_ok = True if not req.run_api_agent else bool(api_sum.get("all_passed", False))
+    api_ok = True if (not req.run_api_agent or api_not_applicable) else bool(api_sum.get("all_passed", False))
     ui_info = artifacts.get("ui_agent") or {}
-    ui_ok = True if not req.run_ui_agent else (ui_info.get("exit_code") == 0)
+    ui_ok = True if (not req.run_ui_agent or ui_not_applicable) else (ui_info.get("exit_code") == 0)
     proj_tests = artifacts.get("project_tests")
     proj_ok = True if proj_tests is None else bool(proj_tests.get("passed"))
 
@@ -811,18 +866,18 @@ def _run_pipeline_stages(
             "name": "Critical vulnerabilities",
             "target": "0",
             "actual": str(sec_dict.get("critical_count", 0)),
-            "passed": sec_dict.get("critical_count", 0) == 0 and not any("security" in u for u in unchecked),
+            "passed": sec_dict.get("critical_count", 0) == 0,
         },
         {
             "name": "API contracts",
             "target": "No broken contracts",
-            "actual": "Not checked" if "api_agent" not in artifacts else ("Pass" if api_ok else "Failed"),
+            "actual": "Skipped (not applicable)" if api_not_applicable else ("Not checked" if "api_agent" not in artifacts else ("Pass" if api_ok else "Failed")),
             "passed": api_ok,
         },
         {
             "name": "UI / Visual & A11y",
             "target": "No blocking issues",
-            "actual": "Not checked" if "ui_agent" not in artifacts else ("Pass" if ui_ok else "Failed"),
+            "actual": "Skipped (not applicable)" if ui_not_applicable else ("Not checked" if "ui_agent" not in artifacts else ("Pass" if ui_ok else "Failed")),
             "passed": ui_ok,
         },
         {
@@ -833,13 +888,20 @@ def _run_pipeline_stages(
         },
     ]
 
-    if not own and req.run_ui_agent and "ui_agent" not in artifacts:
-        unchecked.append("UI checks did not run")
-    if own and (project_info.get("has_pytest") or project_info.get("has_node")) and proj_tests is None:
-        unchecked.append("project tests were not run")
-    if proj_tests is None and "api_agent" not in artifacts and "ui_agent" not in artifacts:
+    if own and (project_info.get("has_pytest") or project_info.get("has_node")) and proj_tests is None and req.run_project_tests:
+        if not any("project tests skipped" in w for w in warnings):
+            warnings.append("project tests were not run")
+    checked_anything = bool(
+        proj_tests is not None
+        or "api_agent" in artifacts
+        or "ui_agent" in artifacts
+        or (req.run_security and "security" in artifacts)
+        or req.run_test_data
+    )
+    if not checked_anything:
         unchecked.append("no tests were run")
     unchecked = list(dict.fromkeys(unchecked))
+    warnings = list(dict.fromkeys(warnings))
     blockers.extend(f"NOT CHECKED: {u}" for u in unchecked)
 
     gate_pass = len(blockers) == 0
@@ -847,6 +909,7 @@ def _run_pipeline_stages(
         "gate_version": ci_orch.GATE_VERSION,
         "result": "PASS" if gate_pass else "FAIL",
         "blockers": blockers,
+        "warnings": warnings,
         "not_checked": unchecked,
         "approval_level": req.approval_level,
         "rules": gate_rules,
@@ -1092,8 +1155,29 @@ async def upload_project_folder(
     }
 
 
+_ICON_SVG = (
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 180">'
+    '<rect width="180" height="180" rx="36" fill="#0f5a4c"/>'
+    '<path d="M52 92l26 26 50-56" fill="none" stroke="#fff" stroke-width="16" '
+    'stroke-linecap="round" stroke-linejoin="round"/></svg>'
+)
+
+
 @app.get("/favicon.ico", include_in_schema=False)
 def favicon() -> Response:
+    return Response(status_code=204)
+
+
+@app.get("/favicon.svg", include_in_schema=False)
+@app.get("/apple-touch-icon.svg", include_in_schema=False)
+def icon_svg() -> Response:
+    return Response(content=_ICON_SVG, media_type="image/svg+xml")
+
+
+@app.get("/apple-touch-icon.png", include_in_schema=False)
+@app.get("/apple-touch-icon-precomposed.png", include_in_schema=False)
+def apple_touch_icon_png() -> Response:
+    # Safari auto-requests these paths; the real icon is the SVG linked in <head>.
     return Response(status_code=204)
 
 

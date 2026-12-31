@@ -11,7 +11,7 @@ DB = Path(os.getenv("QA_USERS_DB") or Path(__file__).resolve().parent.parent / "
 AUTH_ENABLED = os.getenv("QA_REQUIRE_AUTH", "0") == "1"
 LOCAL_ADMIN = {"name": "local", "role": "admin"}
 ROLES = ["viewer", "tester", "approver", "admin"]
-PUBLIC = {"/", "/favicon.ico", "/api/health", "/api/auth/me", "/api/auth/login", "/api/auth/setup", "/api/runs", "/api/stages", "/api/detail", "/api/projects", "/api/agents", "/api/health", "/api/emergency-stop", "/api/emergency-clear", "/api/auth/users", "/api/run/", "/*"}
+PUBLIC = {"/", "/favicon.ico", "/favicon.svg", "/apple-touch-icon.svg", "/apple-touch-icon.png", "/apple-touch-icon-precomposed.png", "/api/health", "/api/auth/me", "/api/auth/login", "/api/auth/setup"}
 TTL = 8 * 3600
 FAILS: dict = {}
 router = APIRouter(prefix="/api/auth")

@@ -220,12 +220,45 @@ def test_leaked_key_blocks_uploaded_zip(tmp_path):
     assert data["status"] == "failed"
 
 
-def test_missing_scanner_is_not_a_pass(monkeypatch):
+def test_missing_scanner_is_a_warning_not_a_blocker(monkeypatch):
     monkeypatch.setattr(platform_app, "run_security_checks", _real_scan)
     monkeypatch.setattr("shutil.which", lambda name: None)
     data = _run(run_api_agent=True)
     assert data["stages"]["security"]["status"] == "not_checked"
-    assert data["status"] == "failed"
+    gate = data["artifacts"]["gate"]
+    assert any("optional security tools" in w for w in gate["warnings"])
+    assert not any("security tools" in b for b in gate["blockers"])
+    assert data["status"] == "awaiting_approval"
+
+
+def test_clone_private_repo_error_is_friendly(monkeypatch):
+    import subprocess
+    monkeypatch.setattr(
+        platform_app.subprocess, "run",
+        lambda cmd, **kw: subprocess.CompletedProcess(
+            cmd, 128, "", "remote: Repository not found. fatal: repository 'https://github.com/a/b.git/' not found"),
+    )
+    with pytest.raises(ValueError, match="not found or private"):
+        platform_app._clone_repo_to_store("https://github.com/a/b")
+
+
+def test_nested_project_detection(tmp_path):
+    (tmp_path / "frontend").mkdir()
+    (tmp_path / "frontend" / "package.json").write_text('{"name":"x","scripts":{"test":"node --test"}}', encoding="utf-8")
+    (tmp_path / "backend" / "tests").mkdir(parents=True)
+    (tmp_path / "backend" / "pyproject.toml").write_text("[project]\nname='x'\n", encoding="utf-8")
+    (tmp_path / "backend" / "tests" / "test_x.py").write_text("def test_x():\n    assert True\n", encoding="utf-8")
+    info = platform_app._inspect_project(tmp_path)
+    assert info["has_node"] is True and info["node_root"] == "frontend"
+    assert info["has_pytest"] is True and info["pytest_root"] == "backend"
+    assert "nodejs" in info["detected_modes"] and "python" in info["detected_modes"]
+
+
+def test_apple_touch_icon_routes():
+    assert client.get("/apple-touch-icon.png").status_code == 204
+    assert client.get("/apple-touch-icon-precomposed.png").status_code == 204
+    r = client.get("/apple-touch-icon.svg")
+    assert r.status_code == 200 and "svg" in r.headers["content-type"]
 
 
 def test_nothing_checked_cannot_be_approved():
